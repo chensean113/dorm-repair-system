@@ -23,6 +23,7 @@ public final class App {
                 RepairStore store = new RepairStore(dataDirectory());
                 RepairFrame frame = new RepairFrame();
                 frame.onSubmit((resident, draft) -> submit(frame, store, resident, draft));
+                frame.enableQueries(store);
                 frame.setVisible(true);
             } catch (Exception exception) {
                 exception.printStackTrace();
@@ -74,13 +75,7 @@ public final class App {
                     frame.setBusy(false);
                 }
                 if (saved != null) {
-                    frame.resetForm();
-                    JOptionPane.showMessageDialog(frame,
-                            "報修申請已保存。\n編號：" + saved.requestId() + "\n狀態：" + saved.status()
-                                    + "\n建立時間：" + saved.createdAt() + "\n位置："
-                                    + saved.building() + "／" + saved.location() + "\n設備："
-                                    + saved.equipment() + "\n故障說明：" + saved.description(),
-                            "提交成功", JOptionPane.INFORMATION_MESSAGE);
+                    frame.showSaved(saved);
                 }
             }
         }.execute();
