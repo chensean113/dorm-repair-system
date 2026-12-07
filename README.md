@@ -62,6 +62,7 @@ macOS／Linux：`./mvnw verify`，再執行 `java -jar target/dorm-repair-system
 
 - `data/dorm-repair.db`：住宿生、報修申請、照片資料；照片對報修單具有唯一限制，最多一張。
 - `data/photos/`：程式保存的照片副本；資料庫記錄相對路徑。
+- **預設展示資料**：首次啟動且資料庫尚無報修申請時，程式會自動建立 3 筆範例資料供開機展示（`R001` 含 1 筆附面板照片的 `Pending` 申請與 1 筆 `In Progress` 公共區域申請；`R002` 含 1 筆 `Assigned` 申請供身分隔離驗證；`R003` 無紀錄供空清單展示）。
 - 搬移至其他電腦時，須一併搬移 `data/`。來源照片刪除後，已保存副本仍可查閱。
 - 可用 `java -Ddormrepair.dataDir=資料目錄 -jar target/dorm-repair-system.jar` 指定展示／測試資料目錄。
 

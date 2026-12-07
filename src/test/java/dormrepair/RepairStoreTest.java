@@ -95,6 +95,40 @@ class RepairStoreTest {
     }
 
     @Test
+    void seedsPresetDemoRequestsOnlyWhenDatabaseIsEmpty() throws Exception {
+        assertTrue(store.seedDemoRequestsIfEmpty());
+        assertEquals(3, countRows("repair_request"));
+        assertEquals(1, countRows("repair_photo"));
+
+        List<RepairRequest> r001Requests = store.listOwned("R001");
+        assertEquals(2, r001Requests.size());
+        assertEquals("R20261201-0001", r001Requests.get(0).requestId());
+        assertEquals("Pending", r001Requests.get(0).status());
+        assertTrue(r001Requests.get(0).hasPhoto());
+        Path seededPhoto = store.photoPath("R001", "R20261201-0001");
+        assertTrue(Files.isRegularFile(seededPhoto));
+        assertNotNull(PhotoFiles.load(seededPhoto).preview());
+        assertEquals("R20261128-0001", r001Requests.get(1).requestId());
+        assertEquals("In Progress", r001Requests.get(1).status());
+        assertFalse(r001Requests.get(1).hasPhoto());
+
+        List<RepairRequest> r002Requests = store.listOwned("R002");
+        assertEquals(1, r002Requests.size());
+        assertEquals("Assigned", r002Requests.get(0).status());
+        assertTrue(store.listOwned("R003").isEmpty());
+
+        assertFalse(store.seedDemoRequestsIfEmpty());
+        assertEquals(3, countRows("repair_request"));
+        assertEquals(1, countRows("repair_photo"));
+
+        RepairStore nonEmptyStore = new RepairStore(temporaryDirectory.resolve("non-empty-data"), CLOCK);
+        nonEmptyStore.submit("R001", draftFor("R001", null));
+        assertFalse(nonEmptyStore.seedDemoRequestsIfEmpty());
+        assertEquals(1, nonEmptyStore.listOwned("R001").size());
+        assertTrue(nonEmptyStore.listOwned("R002").isEmpty());
+    }
+
+    @Test
     void acceptsACommonAreaInTheResidentsOwnBuilding() throws Exception {
         RepairDraft draft = new RepairDraft("A 棟", "一樓飲水機區", "飲水機", "持續漏水", null);
 

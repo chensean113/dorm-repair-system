@@ -18,6 +18,17 @@ public final class App {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && "--seed-only".equals(args[0])) {
+            try {
+                RepairStore store = new RepairStore(dataDirectory());
+                store.seedDemoRequestsIfEmpty();
+                return;
+            } catch (Exception exception) {
+                exception.printStackTrace();
+                System.exit(1);
+                return;
+            }
+        }
         SwingUtilities.invokeLater(() -> {
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
@@ -27,6 +38,7 @@ public final class App {
             configureTypography();
             try {
                 RepairStore store = new RepairStore(dataDirectory());
+                store.seedDemoRequestsIfEmpty();
                 RepairFrame frame = new RepairFrame();
                 frame.onSubmit((resident, draft) -> submit(frame, store, resident, draft));
                 frame.enableQueries(store);

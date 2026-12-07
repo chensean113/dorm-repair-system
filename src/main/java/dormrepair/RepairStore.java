@@ -15,6 +15,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.sqlite.SQLiteConfig;
@@ -119,6 +120,74 @@ public final class RepairStore {
                         rows.getString("building"), rows.getString("room_number")));
             }
             return List.copyOf(residents);
+        }
+    }
+
+    public boolean seedDemoRequestsIfEmpty() throws SQLException, IOException {
+        try (Connection connection = connect()) {
+            connection.setAutoCommit(false);
+            List<Path> createdPhotos = new ArrayList<>();
+            try {
+                try (Statement query = connection.createStatement();
+                     ResultSet rows = query.executeQuery("SELECT COUNT(*) FROM repair_request")) {
+                    rows.next();
+                    if (rows.getInt(1) > 0) {
+                        connection.commit();
+                        return false;
+                    }
+                }
+                for (DemoData.SeedRequest seed : DemoData.sampleRequests()) {
+                    try (PreparedStatement insert = connection.prepareStatement("""
+                            INSERT INTO repair_request
+                            (request_id, resident_id, building, location, equipment, description, created_at, status)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            """)) {
+                        insert.setString(1, seed.requestId());
+                        insert.setString(2, seed.residentId());
+                        insert.setString(3, seed.building());
+                        insert.setString(4, seed.location());
+                        insert.setString(5, seed.equipment());
+                        insert.setString(6, seed.description());
+                        insert.setString(7, seed.createdAt().toString());
+                        insert.setString(8, seed.status());
+                        insert.executeUpdate();
+                    }
+                    if (seed.photoFileName() != null) {
+                        checkPhotoDirectory();
+                        String photoId = "demo-" + seed.requestId().toLowerCase(Locale.ROOT);
+                        String relativePath = "photos/" + photoId + ".png";
+                        RepairPhoto photo = new RepairPhoto(photoId, seed.photoFileName(),
+                                relativePath, seed.createdAt());
+                        createdPhotos.add(photo.copyToStorage(dataDirectory,
+                                DemoData.sampleFaultPhotoPng()));
+                        try (PreparedStatement insert = connection.prepareStatement(
+                                "INSERT INTO repair_photo VALUES (?, ?, ?, ?, ?)")) {
+                            insert.setString(1, photo.photoId());
+                            insert.setString(2, seed.requestId());
+                            insert.setString(3, photo.fileName());
+                            insert.setString(4, photo.getStorageReference());
+                            insert.setString(5, photo.uploadedAt().toString());
+                            insert.executeUpdate();
+                        }
+                    }
+                }
+                connection.commit();
+                return true;
+            } catch (SQLException | IOException | RuntimeException failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                for (Path createdPhoto : createdPhotos) {
+                    try {
+                        Files.deleteIfExists(createdPhoto);
+                    } catch (IOException cleanupFailure) {
+                        failure.addSuppressed(cleanupFailure);
+                    }
+                }
+                throw failure;
+            }
         }
     }
 
