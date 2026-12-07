@@ -88,6 +88,13 @@ class RepairStoreTest {
     }
 
     @Test
+    void listsSeededPresetResidentsInOrder() throws Exception {
+        assertEquals(List.of("R001", "R002", "R003"),
+                store.residents().stream().map(Resident::studentId).toList());
+        assertEquals(DemoData.residents(), store.residents());
+    }
+
+    @Test
     void acceptsACommonAreaInTheResidentsOwnBuilding() throws Exception {
         RepairDraft draft = new RepairDraft("A 棟", "一樓飲水機區", "飲水機", "持續漏水", null);
 

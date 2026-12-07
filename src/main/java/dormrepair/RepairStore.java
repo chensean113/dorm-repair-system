@@ -59,47 +59,56 @@ public final class RepairStore {
     private void initialize() throws SQLException {
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             connection.setAutoCommit(false);
-            statement.executeUpdate("""
-                    CREATE TABLE IF NOT EXISTS resident (
-                        student_id TEXT PRIMARY KEY,
-                        name TEXT NOT NULL,
-                        building TEXT NOT NULL,
-                        room_number TEXT NOT NULL)
-                    """);
-            statement.executeUpdate("""
-                    CREATE TABLE IF NOT EXISTS repair_request (
-                        request_id TEXT PRIMARY KEY,
-                        resident_id TEXT NOT NULL REFERENCES resident(student_id),
-                        building TEXT NOT NULL,
-                        location TEXT NOT NULL,
-                        equipment TEXT NOT NULL,
-                        description TEXT NOT NULL,
-                        created_at TEXT NOT NULL,
-                        status TEXT NOT NULL DEFAULT 'Pending')
-                    """);
-            statement.executeUpdate("""
-                    CREATE TABLE IF NOT EXISTS repair_photo (
-                        photo_id TEXT PRIMARY KEY,
-                        request_id TEXT NOT NULL UNIQUE REFERENCES repair_request(request_id),
-                        file_name TEXT NOT NULL,
-                        storage_reference TEXT NOT NULL UNIQUE,
-                        uploaded_at TEXT NOT NULL)
-                    """);
-            statement.executeUpdate("""
-                    CREATE INDEX IF NOT EXISTS idx_request_resident
-                    ON repair_request(resident_id, created_at)
-                    """);
-            try (PreparedStatement insert = connection.prepareStatement(
-                    "INSERT OR IGNORE INTO resident VALUES (?, ?, ?, ?)")) {
-                for (Resident resident : DemoData.residents()) {
-                    insert.setString(1, resident.studentId());
-                    insert.setString(2, resident.name());
-                    insert.setString(3, resident.building());
-                    insert.setString(4, resident.roomNumber());
-                    insert.executeUpdate();
+            try {
+                statement.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS resident (
+                            student_id TEXT PRIMARY KEY,
+                            name TEXT NOT NULL,
+                            building TEXT NOT NULL,
+                            room_number TEXT NOT NULL)
+                        """);
+                statement.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS repair_request (
+                            request_id TEXT PRIMARY KEY,
+                            resident_id TEXT NOT NULL REFERENCES resident(student_id),
+                            building TEXT NOT NULL,
+                            location TEXT NOT NULL,
+                            equipment TEXT NOT NULL,
+                            description TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            status TEXT NOT NULL DEFAULT 'Pending')
+                        """);
+                statement.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS repair_photo (
+                            photo_id TEXT PRIMARY KEY,
+                            request_id TEXT NOT NULL UNIQUE REFERENCES repair_request(request_id),
+                            file_name TEXT NOT NULL,
+                            storage_reference TEXT NOT NULL UNIQUE,
+                            uploaded_at TEXT NOT NULL)
+                        """);
+                statement.executeUpdate("""
+                        CREATE INDEX IF NOT EXISTS idx_request_resident
+                        ON repair_request(resident_id, created_at)
+                        """);
+                try (PreparedStatement insert = connection.prepareStatement(
+                        "INSERT OR IGNORE INTO resident VALUES (?, ?, ?, ?)")) {
+                    for (Resident resident : DemoData.residents()) {
+                        insert.setString(1, resident.studentId());
+                        insert.setString(2, resident.name());
+                        insert.setString(3, resident.building());
+                        insert.setString(4, resident.roomNumber());
+                        insert.executeUpdate();
+                    }
                 }
+                connection.commit();
+            } catch (SQLException | RuntimeException failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
             }
-            connection.commit();
         }
     }
 
@@ -120,10 +129,14 @@ public final class RepairStore {
         try (Connection connection = connect()) {
             Resident applicant = resident(connection, residentId);
             PhotoFiles.Content photo = RepairValidator.validate(applicant, draft);
-            LocalDateTime createdAt = LocalDateTime.now(clock);
+            String building = draft.building().strip();
+            String location = draft.location().strip();
+            String equipment = draft.equipment().strip();
+            String description = draft.description().strip();
             Path createdPhoto = null;
             connection.setAutoCommit(false);
             try {
+                LocalDateTime createdAt = LocalDateTime.now(clock);
                 String requestId = nextRequestId(connection, createdAt);
                 try (PreparedStatement insert = connection.prepareStatement("""
                         INSERT INTO repair_request
@@ -132,10 +145,10 @@ public final class RepairStore {
                         """)) {
                     insert.setString(1, requestId);
                     insert.setString(2, applicant.studentId());
-                    insert.setString(3, draft.building().strip());
-                    insert.setString(4, draft.location().strip());
-                    insert.setString(5, draft.equipment().strip());
-                    insert.setString(6, draft.description().strip());
+                    insert.setString(3, building);
+                    insert.setString(4, location);
+                    insert.setString(5, equipment);
+                    insert.setString(6, description);
                     insert.setString(7, createdAt.toString());
                     insert.executeUpdate();
                 }
@@ -163,8 +176,8 @@ public final class RepairStore {
                     }
                 }
                 connection.commit();
-                return new RepairRequest(requestId, applicant, draft.building().strip(),
-                        draft.location().strip(), draft.equipment().strip(), draft.description().strip(),
+                return new RepairRequest(requestId, applicant, building,
+                        location, equipment, description,
                         createdAt, "Pending", savedPhoto);
             } catch (SQLException | IOException | RuntimeException failure) {
                 try {

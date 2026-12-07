@@ -1,17 +1,25 @@
 package dormrepair;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.Dialog;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.Image;
 import java.awt.Insets;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -20,13 +28,13 @@ import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
+import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
-import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
@@ -36,6 +44,7 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
@@ -51,6 +60,8 @@ public final class RepairFrame extends JFrame {
     private final JButton choosePhoto = new JButton("選擇／更換照片");
     private final JButton removePhoto = new JButton("移除照片");
     private final JLabel photoName = new JLabel("未選擇照片");
+    private final JLabel photoPreview = new JLabel();
+    private final JButton reset = new JButton("清空重填");
     private final JButton submit = new JButton("提交報修申請");
     private final JLabel status = new JLabel("請填寫報修資料，＊為必填欄位。");
     private final JTabbedPane tabs = new JTabbedPane();
@@ -67,13 +78,18 @@ public final class RepairFrame extends JFrame {
     private final JLabel recordState = new JLabel("尚未載入報修紀錄。");
     private static final DateTimeFormatter DISPLAY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private Path selectedPhoto;
+    private long photoPreviewGeneration;
     private BiConsumer<Resident, RepairDraft> submitAction;
     private RepairStore store;
     private long readGeneration;
+    private boolean updatingResidents;
     private JDialog detailsDialog;
     private JDialog photoDialog;
     private JButton detailPhotoButton;
     private boolean busy;
+
+    private record PhotoPreviewData(ImageIcon icon, int byteCount) {
+    }
 
     public RepairFrame() {
         super("宿舍設備報修系統");
@@ -107,6 +123,9 @@ public final class RepairFrame extends JFrame {
         });
         resident.setToolTipText("切換展示用的預設住宿生資料，不是正式登入功能。");
         resident.addActionListener(event -> {
+            if (updatingResidents) {
+                return;
+            }
             readGeneration++;
             closeDetails();
             clearRecords();
@@ -128,11 +147,26 @@ public final class RepairFrame extends JFrame {
         photoButtons.add(choosePhoto);
         photoButtons.add(javax.swing.Box.createHorizontalStrut(8));
         photoButtons.add(removePhoto);
-        JPanel photoControls = new JPanel(new BorderLayout(0, 8));
-        photoControls.add(photoButtons, BorderLayout.NORTH);
-        photoControls.add(photoName, BorderLayout.CENTER);
-        photoControls.add(new JLabel("選填：JPG／PNG，最多 1 張，檔案大小不超過 5 MB。"),
-                BorderLayout.SOUTH);
+        photoPreview.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(210, 214, 220)),
+                BorderFactory.createEmptyBorder(6, 6, 6, 6)));
+        photoPreview.setHorizontalAlignment(JLabel.CENTER);
+        photoPreview.setVisible(false);
+
+        JPanel photoControls = new JPanel(new GridBagLayout());
+        GridBagConstraints photoGc = new GridBagConstraints();
+        photoGc.gridx = 0;
+        photoGc.gridy = 0;
+        photoGc.anchor = GridBagConstraints.WEST;
+        photoGc.insets = new Insets(0, 0, 6, 0);
+        photoControls.add(photoButtons, photoGc);
+        photoGc.gridy = 1;
+        photoControls.add(photoName, photoGc);
+        photoGc.gridy = 2;
+        photoControls.add(photoPreview, photoGc);
+        photoGc.gridy = 3;
+        photoGc.insets = new Insets(0, 0, 0, 0);
+        photoControls.add(new JLabel("選填：JPG／PNG，最多 1 張，檔案大小不超過 5 MB。"), photoGc);
         addRow(form, 4, "故障照片", photoControls, choosePhoto);
 
         GridBagConstraints filler = new GridBagConstraints();
@@ -149,7 +183,10 @@ public final class RepairFrame extends JFrame {
         newRequest.add(formScroll, BorderLayout.CENTER);
         JPanel formFooter = new JPanel(new BorderLayout(12, 0));
         formFooter.add(new JLabel("＊為必填欄位，照片選填。"), BorderLayout.CENTER);
-        formFooter.add(submit, BorderLayout.EAST);
+        JPanel formActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        formActions.add(reset);
+        formActions.add(submit);
+        formFooter.add(formActions, BorderLayout.EAST);
         newRequest.add(formFooter, BorderLayout.SOUTH);
         tabs.addTab("新增報修", newRequest);
         tabs.addTab("我的報修紀錄", recordsPanel());
@@ -166,6 +203,7 @@ public final class RepairFrame extends JFrame {
             selectedPhoto = null;
             updatePhotoName();
         });
+        reset.addActionListener(event -> resetForm());
         submit.addActionListener(event -> {
             if (submitAction != null) {
                 submitAction.accept(currentResident(), new RepairDraft(
@@ -192,7 +230,7 @@ public final class RepairFrame extends JFrame {
     public void setBusy(boolean value) {
         busy = value;
         for (JComponent control : List.of(resident, building, location, equipment,
-                description, choosePhoto, recordTable)) {
+                description, choosePhoto, reset, recordTable)) {
             control.setEnabled(!busy);
         }
         removePhoto.setEnabled(!busy && selectedPhoto != null);
@@ -203,7 +241,7 @@ public final class RepairFrame extends JFrame {
             detailPhotoButton.setEnabled(!busy);
         }
         status.setText(busy ? "正在處理，請稍候……" : tabs.getSelectedIndex() == 0
-                ? "請填寫報修資料，＊為必填欄位。" : "選取一筆報修紀錄後按「查看明細」。");
+                ? "請填寫報修資料，＊為必填欄位。" : "選取一筆報修紀錄後，雙擊該列或按「查看明細」。");
     }
 
     public void showValidationErrors(List<String> errors) {
@@ -234,6 +272,20 @@ public final class RepairFrame extends JFrame {
 
     public void enableQueries(RepairStore repairStore) {
         store = Objects.requireNonNull(repairStore);
+        try {
+            List<Resident> loaded = store.residents();
+            if (!loaded.isEmpty()) {
+                updatingResidents = true;
+                try {
+                    resident.setModel(new DefaultComboBoxModel<>(loaded.toArray(Resident[]::new)));
+                } finally {
+                    updatingResidents = false;
+                }
+                resetForm();
+            }
+        } catch (Exception exception) {
+            exception.printStackTrace();
+        }
         refreshRecords(null);
     }
 
@@ -272,6 +324,18 @@ public final class RepairFrame extends JFrame {
         }
         recordTable.getSelectionModel().addListSelectionListener(event ->
                 viewDetails.setEnabled(!busy && store != null && recordTable.getSelectedRow() >= 0));
+        recordTable.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 2 && !busy) {
+                    int row = recordTable.rowAtPoint(event.getPoint());
+                    if (row >= 0) {
+                        recordTable.setRowSelectionInterval(row, row);
+                        openDetails((String) recordModel.getValueAt(row, 0));
+                    }
+                }
+            }
+        });
         refresh.addActionListener(event -> refreshRecords(null));
         viewDetails.addActionListener(event -> {
             int row = recordTable.getSelectedRow();
@@ -348,13 +412,51 @@ public final class RepairFrame extends JFrame {
         JDialog dialog = new JDialog(this, "申請明細：" + request.requestId(),
                 Dialog.ModalityType.APPLICATION_MODAL);
         detailsDialog = dialog;
-        JTextArea text = new JTextArea(detailText(request), 18, 55);
-        text.setEditable(false);
-        text.setLineWrap(true);
-        text.setWrapStyleWord(true);
-        text.setCaretPosition(0);
-        text.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
-        text.getAccessibleContext().setAccessibleName("已保存的報修申請明細");
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent event) {
+                if (photoDialog != null) {
+                    photoDialog.dispose();
+                    photoDialog = null;
+                }
+                if (detailsDialog == dialog) {
+                    detailsDialog = null;
+                    detailPhotoButton = null;
+                }
+            }
+        });
+
+        JPanel summary = new JPanel(new GridBagLayout());
+        summary.setBorder(BorderFactory.createEmptyBorder(12, 16, 8, 16));
+        String photoText = request.photo() == null ? "未附照片"
+                : request.photo().fileName() + "（保存時間："
+                + request.photo().uploadedAt().format(DISPLAY_TIME) + "）";
+        addDetailRow(summary, 0, "報修編號", request.requestId());
+        addDetailRow(summary, 1, "狀態", request.status());
+        addDetailRow(summary, 2, "申請人",
+                request.applicant().name() + "（" + request.applicant().studentId() + "）");
+        addDetailRow(summary, 3, "居住資料",
+                request.applicant().building() + "／" + request.applicant().roomNumber() + " 房");
+        addDetailRow(summary, 4, "報修位置", request.building() + "／" + request.location());
+        addDetailRow(summary, 5, "故障設備", request.equipment());
+        addDetailRow(summary, 6, "建立時間", request.createdAt().format(DISPLAY_TIME));
+        addDetailRow(summary, 7, "故障照片", photoText);
+
+        JTextArea descriptionArea = new JTextArea(request.description(), 8, 48);
+        descriptionArea.setEditable(false);
+        descriptionArea.setLineWrap(true);
+        descriptionArea.setWrapStyleWord(true);
+        descriptionArea.setCaretPosition(0);
+        descriptionArea.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+        descriptionArea.getAccessibleContext().setAccessibleName("故障說明");
+        JScrollPane descriptionScroll = new JScrollPane(descriptionArea);
+        descriptionScroll.setBorder(BorderFactory.createTitledBorder("故障說明"));
+
+        JPanel body = new JPanel(new BorderLayout(0, 8));
+        body.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+        body.add(summary, BorderLayout.NORTH);
+        body.add(descriptionScroll, BorderLayout.CENTER);
+
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         if (request.photo() != null) {
             detailPhotoButton = new JButton("查看照片");
@@ -364,28 +466,31 @@ public final class RepairFrame extends JFrame {
         JButton close = new JButton("關閉");
         close.addActionListener(event -> dialog.dispose());
         buttons.add(close);
-        dialog.add(new JScrollPane(text), BorderLayout.CENTER);
+        dialog.add(body, BorderLayout.CENTER);
         dialog.add(buttons, BorderLayout.SOUTH);
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
         dialog.pack();
-        dialog.setMinimumSize(new Dimension(560, 380));
+        dialog.setMinimumSize(new Dimension(560, 420));
         dialog.setLocationRelativeTo(this);
         dialog.setVisible(true);
     }
 
-    private static String detailText(RepairRequest request) {
-        String photo = request.photo() == null ? "未附照片"
-                : request.photo().fileName() + "\n照片保存時間："
-                + request.photo().uploadedAt().format(DISPLAY_TIME);
-        return "報修編號：" + request.requestId()
-                + "\n申請人：" + request.applicant().name() + "（" + request.applicant().studentId() + "）"
-                + "\n居住資料：" + request.applicant().building() + "／" + request.applicant().roomNumber() + " 房"
-                + "\n報修位置：" + request.building() + "／" + request.location()
-                + "\n故障設備：" + request.equipment()
-                + "\n建立時間：" + request.createdAt().format(DISPLAY_TIME)
-                + "\n狀態：" + request.status()
-                + "\n照片：" + photo
-                + "\n\n故障說明：\n" + request.description();
+    private static void addDetailRow(JPanel panel, int row, String labelText, String valueText) {
+        JLabel label = new JLabel(labelText + "：");
+        label.setFont(label.getFont().deriveFont(Font.BOLD));
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.gridx = 0;
+        gc.gridy = row;
+        gc.anchor = GridBagConstraints.NORTHWEST;
+        gc.insets = new Insets(4, 0, 4, 12);
+        panel.add(label, gc);
+
+        JLabel value = new JLabel(valueText);
+        gc.gridx = 1;
+        gc.weightx = 1;
+        gc.fill = GridBagConstraints.HORIZONTAL;
+        gc.insets = new Insets(4, 0, 4, 0);
+        panel.add(value, gc);
     }
 
     private void openPhoto(JDialog details, RepairRequest request) {
@@ -404,6 +509,14 @@ public final class RepairFrame extends JFrame {
                     JDialog viewer = new JDialog(details, "故障照片：" + request.photo().fileName(),
                             Dialog.ModalityType.APPLICATION_MODAL);
                     photoDialog = viewer;
+                    viewer.addWindowListener(new WindowAdapter() {
+                        @Override
+                        public void windowClosed(WindowEvent event) {
+                            if (photoDialog == viewer) {
+                                photoDialog = null;
+                            }
+                        }
+                    });
                     JLabel image = new JLabel(new ImageIcon(photo.preview()));
                     image.getAccessibleContext().setAccessibleName("故障照片：" + request.photo().fileName());
                     JScrollPane scroll = new JScrollPane(image);
@@ -480,7 +593,7 @@ public final class RepairFrame extends JFrame {
         chooser.setDialogTitle("選擇一張故障照片");
         chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
         chooser.setMultiSelectionEnabled(false);
-        chooser.setAcceptAllFileFilterUsed(false);
+        chooser.setAcceptAllFileFilterUsed(true);
         chooser.setFileFilter(new FileNameExtensionFilter("照片（JPG、JPEG、PNG）",
                 "jpg", "jpeg", "png"));
         if (selectedPhoto != null) {
@@ -501,10 +614,65 @@ public final class RepairFrame extends JFrame {
     }
 
     private void updatePhotoName() {
-        photoName.setText(selectedPhoto == null ? "未選擇照片"
-                : "已選擇：" + selectedPhoto.getFileName());
-        photoName.setToolTipText(selectedPhoto == null ? null : selectedPhoto.toString());
-        removePhoto.setEnabled(!busy && selectedPhoto != null);
+        long generation = ++photoPreviewGeneration;
+        Path targetPath = selectedPhoto;
+        if (targetPath == null) {
+            photoName.setText("未選擇照片");
+            photoName.setToolTipText(null);
+            photoPreview.setIcon(null);
+            photoPreview.setVisible(false);
+            removePhoto.setEnabled(false);
+            return;
+        }
+        photoName.setText("已選擇：" + targetPath.getFileName());
+        photoName.setToolTipText(targetPath.toString());
+        photoPreview.setIcon(null);
+        photoPreview.setVisible(false);
+        removePhoto.setEnabled(!busy);
+
+        new SwingWorker<PhotoPreviewData, Void>() {
+            @Override
+            protected PhotoPreviewData doInBackground() throws Exception {
+                PhotoFiles.Content content = PhotoFiles.load(targetPath);
+                BufferedImage preview = content.preview();
+                double scale = Math.min(1.0,
+                        Math.min(220.0 / preview.getWidth(), 140.0 / preview.getHeight()));
+                int width = Math.max(1, (int) Math.round(preview.getWidth() * scale));
+                int height = Math.max(1, (int) Math.round(preview.getHeight() * scale));
+                Image scaled = preview.getScaledInstance(width, height, Image.SCALE_SMOOTH);
+                return new PhotoPreviewData(new ImageIcon(scaled), content.bytes().length);
+            }
+
+            @Override
+            protected void done() {
+                if (generation != photoPreviewGeneration || !Objects.equals(selectedPhoto, targetPath)) {
+                    return;
+                }
+                try {
+                    PhotoPreviewData data = get();
+                    photoPreview.setIcon(data.icon());
+                    photoPreview.setVisible(true);
+                    photoName.setText("已選擇：" + targetPath.getFileName()
+                            + "（" + formatFileSize(data.byteCount()) + "）");
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException exception) {
+                    photoPreview.setIcon(null);
+                    photoPreview.setVisible(false);
+                    photoName.setText("已選擇：" + targetPath.getFileName() + "（檔案規格將於提交時檢查）");
+                }
+            }
+        }.execute();
+    }
+
+    private static String formatFileSize(int bytes) {
+        if (bytes < 1024) {
+            return bytes + " B";
+        }
+        if (bytes < 1024 * 1024) {
+            return String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0);
+        }
+        return String.format(Locale.ROOT, "%.2f MB", bytes / (1024.0 * 1024.0));
     }
 
     private static JComboBox<String> choice(List<String> values, String prompt) {

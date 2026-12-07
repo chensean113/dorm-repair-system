@@ -42,7 +42,7 @@ public final class RepairValidator {
         if (identified && DemoData.locations(building).contains(location)) {
             boolean sameBuilding = building.equals(clean(resident.building()));
             if (DemoData.isRoom(location)) {
-                if (!sameBuilding || !location.equals(clean(resident.roomNumber()) + " 房")) {
+                if (!sameBuilding || !location.equals(normalizeRoomLabel(resident.roomNumber()))) {
                     errors.add("房間設備限本人居住房間報修。");
                 }
             } else if (!sameBuilding) {
@@ -62,6 +62,17 @@ public final class RepairValidator {
             throw new ValidationException(errors);
         }
         return photo;
+    }
+
+    private static String normalizeRoomLabel(String roomNumber) {
+        String room = clean(roomNumber);
+        if (room.endsWith(" 房")) {
+            return room;
+        }
+        if (room.endsWith("房")) {
+            return room.substring(0, room.length() - 1).strip() + " 房";
+        }
+        return room + " 房";
     }
 
     private static String clean(String value) {
