@@ -254,8 +254,7 @@ public final class RepairFrame extends JFrame {
 
     public void resetForm() {
         Resident profile = currentResident();
-        residence.setText(profile == null ? "尚無預設住宿生資料"
-                : profile.building() + "／" + profile.roomNumber() + " 房");
+        residence.setText(profile == null ? "尚無預設住宿生資料" : profile.getResidenceInfo());
         building.setSelectedItem(profile == null ? null : profile.building());
         updateLocations();
         equipment.setSelectedIndex(-1);
@@ -291,7 +290,7 @@ public final class RepairFrame extends JFrame {
 
     public void showSaved(RepairRequest request) {
         Resident profile = currentResident();
-        if (profile == null || !profile.studentId().equals(request.applicant().studentId())) {
+        if (profile == null || !request.verifyOwnership(profile.studentId())) {
             return;
         }
         setBusy(false);
@@ -371,7 +370,7 @@ public final class RepairFrame extends JFrame {
         }
         String residentId = profile.studentId();
         RepairStore activeStore = store;
-        readAsync(residentId, () -> activeStore.listOwned(residentId), requests -> {
+        readAsync(residentId, () -> profile.queryPersonalRecords(activeStore), requests -> {
             for (RepairRequest request : requests) {
                 recordModel.addRow(new Object[] {request.requestId(),
                         request.building() + "／" + request.location(), request.equipment(),
@@ -397,7 +396,7 @@ public final class RepairFrame extends JFrame {
         }
         String residentId = profile.studentId();
         RepairStore activeStore = store;
-        readAsync(residentId, () -> activeStore.findOwned(residentId, requestId), result -> {
+        readAsync(residentId, () -> profile.viewRequestDetails(activeStore, requestId), result -> {
             if (result.isEmpty()) {
                 JOptionPane.showMessageDialog(this, "找不到這筆報修紀錄，或不屬於目前住宿生。",
                         "無法查看明細", JOptionPane.WARNING_MESSAGE);
@@ -428,15 +427,14 @@ public final class RepairFrame extends JFrame {
 
         JPanel summary = new JPanel(new GridBagLayout());
         summary.setBorder(BorderFactory.createEmptyBorder(12, 16, 8, 16));
-        String photoText = request.photo() == null ? "未附照片"
+        String photoText = !request.hasPhoto() ? "未附照片"
                 : request.photo().fileName() + "（保存時間："
                 + request.photo().uploadedAt().format(DISPLAY_TIME) + "）";
         addDetailRow(summary, 0, "報修編號", request.requestId());
         addDetailRow(summary, 1, "狀態", request.status());
         addDetailRow(summary, 2, "申請人",
                 request.applicant().name() + "（" + request.applicant().studentId() + "）");
-        addDetailRow(summary, 3, "居住資料",
-                request.applicant().building() + "／" + request.applicant().roomNumber() + " 房");
+        addDetailRow(summary, 3, "居住資料", request.applicant().getResidenceInfo());
         addDetailRow(summary, 4, "報修位置", request.building() + "／" + request.location());
         addDetailRow(summary, 5, "故障設備", request.equipment());
         addDetailRow(summary, 6, "建立時間", request.createdAt().format(DISPLAY_TIME));
@@ -458,7 +456,7 @@ public final class RepairFrame extends JFrame {
         body.add(descriptionScroll, BorderLayout.CENTER);
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        if (request.photo() != null) {
+        if (request.hasPhoto()) {
             detailPhotoButton = new JButton("查看照片");
             detailPhotoButton.addActionListener(event -> openPhoto(dialog, request));
             buttons.add(detailPhotoButton);
@@ -608,7 +606,7 @@ public final class RepairFrame extends JFrame {
     private void updateLocations() {
         String selectedBuilding = (String) building.getSelectedItem();
         List<String> choices = selectedBuilding == null ? List.of()
-                : DemoData.locations(selectedBuilding);
+                : RepairRequest.getPredefinedLocations(selectedBuilding);
         location.setModel(new DefaultComboBoxModel<>(choices.toArray(String[]::new)));
         location.setSelectedIndex(-1);
     }

@@ -86,7 +86,7 @@ public final class App {
         new SwingWorker<RepairRequest, Void>() {
             @Override
             protected RepairRequest doInBackground() throws Exception {
-                return store.submit(resident.studentId(), draft);
+                return resident.submitRepairRequest(store, draft);
             }
 
             @Override

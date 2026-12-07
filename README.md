@@ -47,6 +47,15 @@ macOS／Linux：`./mvnw verify`，再執行 `java -jar target/dorm-repair-system
 
 規格對照：驗證對應 BR-01～BR-03；編號與初始狀態對應 BR-04；本人查閱對應 BR-05。實作流程與介面操作對齊報告 REQ1–REQ2、活動圖、UCD 及 AC-01～AC-10。
 
+## UML 領域模型與程式碼對照
+
+| UML 類別／角色 | Java 類別 | 對應方法與責任 |
+| --- | --- | --- |
+| `Resident` | `dormrepair.Resident` | `getResidenceInfo`、`isEligibleLocation`、`submitRepairRequest`、`queryPersonalRecords`、`viewRequestDetails` |
+| `RepairRequest` | `dormrepair.RepairRequest` | `getPredefinedLocations`、`validateSubmission`、`generateRequestNumber`、`createRequest`、`saveRequest`、`verifyOwnership`、`getPersonalRequests` |
+| `RepairPhoto` | `dormrepair.RepairPhoto` | `attachPhoto`、`copyToStorage`、`getStorageReference`、`resolveStoragePath` |
+| 分層支援類別 | `RepairFrame` / `RepairValidator` / `PhotoFiles` / `RepairStore` | Swing 介面、驗證規則、圖片解碼縮圖與 SQLite 交易儲存 |
+
 ## 資料保存
 
 開發版本預設將資料保存於專案根目錄的 `data/`，不會放進 `target/`，因此重新建置不會清除申請。獨立搬移 JAR 時，資料目錄預設位於 JAR 同一資料夾。

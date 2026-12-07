@@ -1,10 +1,8 @@
 package dormrepair;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -128,7 +126,7 @@ public final class RepairStore {
             throws ValidationException, SQLException, IOException {
         try (Connection connection = connect()) {
             Resident applicant = resident(connection, residentId);
-            PhotoFiles.Content photo = RepairValidator.validate(applicant, draft);
+            PhotoFiles.Content photo = RepairRequest.validateSubmission(applicant, draft);
             String building = draft.building().strip();
             String location = draft.location().strip();
             String equipment = draft.equipment().strip();
@@ -141,7 +139,7 @@ public final class RepairStore {
                 try (PreparedStatement insert = connection.prepareStatement("""
                         INSERT INTO repair_request
                         (request_id, resident_id, building, location, equipment, description, created_at, status)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending')
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                         """)) {
                     insert.setString(1, requestId);
                     insert.setString(2, applicant.studentId());
@@ -150,35 +148,28 @@ public final class RepairStore {
                     insert.setString(5, equipment);
                     insert.setString(6, description);
                     insert.setString(7, createdAt.toString());
+                    insert.setString(8, RepairRequest.STATUS_PENDING);
                     insert.executeUpdate();
                 }
                 RepairPhoto savedPhoto = null;
                 if (photo != null) {
                     checkPhotoDirectory();
                     String photoId = UUID.randomUUID().toString();
-                    String relativePath = "photos/" + photoId + "." + photo.extension();
-                    Path destination = dataDirectory.resolve(relativePath);
-                    // Mark ownership only after CREATE_NEW succeeds; rollback must not delete existing files.
-                    try (OutputStream output = Files.newOutputStream(destination,
-                            StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-                        createdPhoto = destination;
-                        output.write(photo.bytes());
-                    }
-                    savedPhoto = new RepairPhoto(photoId, photo.fileName(), relativePath, createdAt);
+                    savedPhoto = RepairPhoto.attachPhoto(photoId, photo, createdAt);
+                    createdPhoto = savedPhoto.copyToStorage(dataDirectory, photo.bytes());
                     try (PreparedStatement insert = connection.prepareStatement(
                             "INSERT INTO repair_photo VALUES (?, ?, ?, ?, ?)")) {
-                        insert.setString(1, photoId);
+                        insert.setString(1, savedPhoto.photoId());
                         insert.setString(2, requestId);
-                        insert.setString(3, photo.fileName());
-                        insert.setString(4, relativePath);
-                        insert.setString(5, createdAt.toString());
+                        insert.setString(3, savedPhoto.fileName());
+                        insert.setString(4, savedPhoto.getStorageReference());
+                        insert.setString(5, savedPhoto.uploadedAt().toString());
                         insert.executeUpdate();
                     }
                 }
                 connection.commit();
-                return new RepairRequest(requestId, applicant, building,
-                        location, equipment, description,
-                        createdAt, "Pending", savedPhoto);
+                return RepairRequest.createRequest(requestId, applicant, building,
+                        location, equipment, description, createdAt, savedPhoto);
             } catch (SQLException | IOException | RuntimeException failure) {
                 try {
                     connection.rollback();
@@ -220,10 +211,7 @@ public final class RepairStore {
             try (ResultSet rows = query.executeQuery()) {
                 rows.next();
                 int number = rows.getInt(1);
-                if (number > 9999) {
-                    throw new SQLException("當日四碼報修編號已用完，無法建立申請。");
-                }
-                return prefix + String.format(java.util.Locale.ROOT, "%04d", number);
+                return RepairRequest.generateRequestNumber(createdAt.toLocalDate(), number);
             }
         }
     }
@@ -267,17 +255,14 @@ public final class RepairStore {
     public Path photoPath(String residentId, String requestId) throws SQLException, IOException {
         RepairRequest request = findOwned(residentId, requestId)
                 .orElseThrow(() -> new IOException("找不到這筆報修紀錄，或不屬於目前住宿生。"));
-        if (request.photo() == null) {
+        if (!request.verifyOwnership(residentId)) {
+            throw new IOException("找不到這筆報修紀錄，或不屬於目前住宿生。");
+        }
+        if (!request.hasPhoto()) {
             throw new IOException("這筆申請沒有附照片。");
         }
         checkPhotoDirectory();
-        Path relative = Path.of(request.photo().storageReference());
-        Path path = dataDirectory.resolve(relative).normalize();
-        if (relative.isAbsolute() || !path.startsWith(photoDirectory)
-                || !Files.isRegularFile(path) || !path.toRealPath().startsWith(photoDirectory.toRealPath())) {
-            throw new IOException("照片檔案不存在，或儲存位置無效。");
-        }
-        return path;
+        return request.photo().resolveStoragePath(dataDirectory, photoDirectory);
     }
 
     private void checkPhotoDirectory() throws IOException {
