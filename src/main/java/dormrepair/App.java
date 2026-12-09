@@ -1,26 +1,44 @@
 package dormrepair;
 
-import javax.swing.JOptionPane;
-import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
-import javax.swing.SwingWorker;
-import java.util.concurrent.ExecutionException;
+import java.awt.Font;
+import java.awt.GraphicsEnvironment;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import javax.swing.UIManager;
+import javax.swing.plaf.FontUIResource;
 
 public final class App {
     private App() {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && "--seed-only".equals(args[0])) {
+            try {
+                RepairStore store = new RepairStore(dataDirectory());
+                store.seedDemoRequestsIfEmpty();
+                return;
+            } catch (Exception exception) {
+                exception.printStackTrace();
+                System.exit(1);
+                return;
+            }
+        }
         SwingUtilities.invokeLater(() -> {
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
             } catch (Exception ignored) {
                 // The standard Swing look and feel remains usable on every JDK.
             }
+            configureTypography();
             try {
                 RepairStore store = new RepairStore(dataDirectory());
+                store.seedDemoRequestsIfEmpty();
                 RepairFrame frame = new RepairFrame();
                 frame.onSubmit((resident, draft) -> submit(frame, store, resident, draft));
                 frame.enableQueries(store);
@@ -31,6 +49,33 @@ public final class App {
                         + exception.getMessage(), "啟動失敗", JOptionPane.ERROR_MESSAGE);
             }
         });
+    }
+
+    private static void configureTypography() {
+        try {
+            Set<String> available = Set.of(GraphicsEnvironment.getLocalGraphicsEnvironment()
+                    .getAvailableFontFamilyNames());
+            String family = Font.SANS_SERIF;
+            for (String candidate : Arrays.asList("Microsoft JhengHei UI", "Microsoft JhengHei",
+                    "PingFang TC", "Noto Sans CJK TC")) {
+                if (available.contains(candidate)) {
+                    family = candidate;
+                    break;
+                }
+            }
+            FontUIResource plain = new FontUIResource(new Font(family, Font.PLAIN, 14));
+            FontUIResource bold = new FontUIResource(plain.deriveFont(Font.BOLD, 14f));
+            for (String key : new String[] {"Label.font", "Button.font", "ComboBox.font",
+                    "TextField.font", "TextArea.font", "Table.font", "List.font",
+                    "ToolTip.font", "OptionPane.messageFont", "OptionPane.buttonFont"}) {
+                UIManager.put(key, plain);
+            }
+            for (String key : new String[] {"TableHeader.font", "TabbedPane.font", "TitledBorder.font"}) {
+                UIManager.put(key, bold);
+            }
+        } catch (Exception ignored) {
+            // Headless or restricted environments keep default Swing fonts.
+        }
     }
 
     private static Path dataDirectory() throws Exception {
@@ -53,7 +98,7 @@ public final class App {
         new SwingWorker<RepairRequest, Void>() {
             @Override
             protected RepairRequest doInBackground() throws Exception {
-                return store.submit(resident.studentId(), draft);
+                return resident.submitRepairRequest(store, draft);
             }
 
             @Override

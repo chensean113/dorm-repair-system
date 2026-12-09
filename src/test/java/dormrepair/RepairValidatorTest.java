@@ -139,6 +139,13 @@ class RepairValidatorTest {
                 () -> RepairValidator.validate(resident, draft("A 棟", "301 房", path)));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"301 房", "301房", " 301 房 "})
+    void acceptsResidentRoomNumberWithOrWithoutRoomSuffix(String roomNumber) throws Exception {
+        Resident custom = new Resident("R009", "測試", "A 棟", roomNumber);
+        assertNull(RepairValidator.validate(custom, draft("A 棟", "301 房", null)));
+    }
+
     @Test
     void rejectsMissingPhotoAndDirectory() {
         for (Path path : new Path[] {temporary.resolve("missing.png"), temporary}) {

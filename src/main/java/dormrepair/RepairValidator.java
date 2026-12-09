@@ -40,12 +40,11 @@ public final class RepairValidator {
         }
 
         if (identified && DemoData.locations(building).contains(location)) {
-            boolean sameBuilding = building.equals(clean(resident.building()));
             if (DemoData.isRoom(location)) {
-                if (!sameBuilding || !location.equals(clean(resident.roomNumber()) + " 房")) {
+                if (!resident.isRoomLocationEligible(building, location)) {
                     errors.add("房間設備限本人居住房間報修。");
                 }
-            } else if (!sameBuilding) {
+            } else if (!resident.isCommonAreaEligible(building)) {
                 errors.add("公共區域設備限本人居住棟別報修。");
             }
         }

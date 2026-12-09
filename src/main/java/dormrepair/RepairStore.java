@@ -1,10 +1,8 @@
 package dormrepair;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -17,6 +15,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.sqlite.SQLiteConfig;
@@ -59,47 +58,56 @@ public final class RepairStore {
     private void initialize() throws SQLException {
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             connection.setAutoCommit(false);
-            statement.executeUpdate("""
-                    CREATE TABLE IF NOT EXISTS resident (
-                        student_id TEXT PRIMARY KEY,
-                        name TEXT NOT NULL,
-                        building TEXT NOT NULL,
-                        room_number TEXT NOT NULL)
-                    """);
-            statement.executeUpdate("""
-                    CREATE TABLE IF NOT EXISTS repair_request (
-                        request_id TEXT PRIMARY KEY,
-                        resident_id TEXT NOT NULL REFERENCES resident(student_id),
-                        building TEXT NOT NULL,
-                        location TEXT NOT NULL,
-                        equipment TEXT NOT NULL,
-                        description TEXT NOT NULL,
-                        created_at TEXT NOT NULL,
-                        status TEXT NOT NULL DEFAULT 'Pending')
-                    """);
-            statement.executeUpdate("""
-                    CREATE TABLE IF NOT EXISTS repair_photo (
-                        photo_id TEXT PRIMARY KEY,
-                        request_id TEXT NOT NULL UNIQUE REFERENCES repair_request(request_id),
-                        file_name TEXT NOT NULL,
-                        storage_reference TEXT NOT NULL UNIQUE,
-                        uploaded_at TEXT NOT NULL)
-                    """);
-            statement.executeUpdate("""
-                    CREATE INDEX IF NOT EXISTS idx_request_resident
-                    ON repair_request(resident_id, created_at)
-                    """);
-            try (PreparedStatement insert = connection.prepareStatement(
-                    "INSERT OR IGNORE INTO resident VALUES (?, ?, ?, ?)")) {
-                for (Resident resident : DemoData.residents()) {
-                    insert.setString(1, resident.studentId());
-                    insert.setString(2, resident.name());
-                    insert.setString(3, resident.building());
-                    insert.setString(4, resident.roomNumber());
-                    insert.executeUpdate();
+            try {
+                statement.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS resident (
+                            student_id TEXT PRIMARY KEY,
+                            name TEXT NOT NULL,
+                            building TEXT NOT NULL,
+                            room_number TEXT NOT NULL)
+                        """);
+                statement.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS repair_request (
+                            request_id TEXT PRIMARY KEY,
+                            resident_id TEXT NOT NULL REFERENCES resident(student_id),
+                            building TEXT NOT NULL,
+                            location TEXT NOT NULL,
+                            equipment TEXT NOT NULL,
+                            description TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            status TEXT NOT NULL DEFAULT 'Pending')
+                        """);
+                statement.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS repair_photo (
+                            photo_id TEXT PRIMARY KEY,
+                            request_id TEXT NOT NULL UNIQUE REFERENCES repair_request(request_id),
+                            file_name TEXT NOT NULL,
+                            storage_reference TEXT NOT NULL UNIQUE,
+                            uploaded_at TEXT NOT NULL)
+                        """);
+                statement.executeUpdate("""
+                        CREATE INDEX IF NOT EXISTS idx_request_resident
+                        ON repair_request(resident_id, created_at)
+                        """);
+                try (PreparedStatement insert = connection.prepareStatement(
+                        "INSERT OR IGNORE INTO resident VALUES (?, ?, ?, ?)")) {
+                    for (Resident resident : DemoData.residents()) {
+                        insert.setString(1, resident.studentId());
+                        insert.setString(2, resident.name());
+                        insert.setString(3, resident.building());
+                        insert.setString(4, resident.roomNumber());
+                        insert.executeUpdate();
+                    }
                 }
+                connection.commit();
+            } catch (SQLException | RuntimeException failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
             }
-            connection.commit();
         }
     }
 
@@ -115,57 +123,110 @@ public final class RepairStore {
         }
     }
 
+    public boolean seedDemoRequestsIfEmpty() throws SQLException, IOException {
+        try (Connection connection = connect()) {
+            connection.setAutoCommit(false);
+            List<Path> createdPhotos = new ArrayList<>();
+            try {
+                try (Statement query = connection.createStatement();
+                     ResultSet rows = query.executeQuery("SELECT COUNT(*) FROM repair_request")) {
+                    rows.next();
+                    if (rows.getInt(1) > 0) {
+                        connection.commit();
+                        return false;
+                    }
+                }
+                for (DemoData.SeedRequest seed : DemoData.sampleRequests()) {
+                    try (PreparedStatement insert = connection.prepareStatement("""
+                            INSERT INTO repair_request
+                            (request_id, resident_id, building, location, equipment, description, created_at, status)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            """)) {
+                        insert.setString(1, seed.requestId());
+                        insert.setString(2, seed.residentId());
+                        insert.setString(3, seed.building());
+                        insert.setString(4, seed.location());
+                        insert.setString(5, seed.equipment());
+                        insert.setString(6, seed.description());
+                        insert.setString(7, seed.createdAt().toString());
+                        insert.setString(8, seed.status().label());
+                        insert.executeUpdate();
+                    }
+                    if (seed.photoFileName() != null) {
+                        checkPhotoDirectory();
+                        String photoId = "demo-" + seed.requestId().toLowerCase(Locale.ROOT);
+                        String relativePath = "photos/" + photoId + ".png";
+                        RepairPhoto photo = new RepairPhoto(photoId, seed.photoFileName(),
+                                relativePath, seed.createdAt());
+                        createdPhotos.add(photo.copyToStorage(dataDirectory,
+                                DemoData.sampleFaultPhotoPng()));
+                        if (!photo.savePhotoRecord(connection, seed.requestId())) {
+                            throw new SQLException("無法寫入照片紀錄。");
+                        }
+                    }
+                }
+                connection.commit();
+                return true;
+            } catch (SQLException | IOException | RuntimeException failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                for (Path createdPhoto : createdPhotos) {
+                    try {
+                        Files.deleteIfExists(createdPhoto);
+                    } catch (IOException cleanupFailure) {
+                        failure.addSuppressed(cleanupFailure);
+                    }
+                }
+                throw failure;
+            }
+        }
+    }
+
     public RepairRequest submit(String residentId, RepairDraft draft)
             throws ValidationException, SQLException, IOException {
         try (Connection connection = connect()) {
             Resident applicant = resident(connection, residentId);
-            PhotoFiles.Content photo = RepairValidator.validate(applicant, draft);
-            LocalDateTime createdAt = LocalDateTime.now(clock);
+            PhotoFiles.Content photo = RepairRequest.validateSubmission(applicant, draft);
+            String building = draft.building().strip();
+            String location = draft.location().strip();
+            String equipment = draft.equipment().strip();
+            String description = draft.description().strip();
             Path createdPhoto = null;
             connection.setAutoCommit(false);
             try {
+                LocalDateTime createdAt = LocalDateTime.now(clock);
                 String requestId = nextRequestId(connection, createdAt);
                 try (PreparedStatement insert = connection.prepareStatement("""
                         INSERT INTO repair_request
                         (request_id, resident_id, building, location, equipment, description, created_at, status)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending')
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                         """)) {
                     insert.setString(1, requestId);
                     insert.setString(2, applicant.studentId());
-                    insert.setString(3, draft.building().strip());
-                    insert.setString(4, draft.location().strip());
-                    insert.setString(5, draft.equipment().strip());
-                    insert.setString(6, draft.description().strip());
+                    insert.setString(3, building);
+                    insert.setString(4, location);
+                    insert.setString(5, equipment);
+                    insert.setString(6, description);
                     insert.setString(7, createdAt.toString());
+                    insert.setString(8, RepairRequest.STATUS_PENDING.label());
                     insert.executeUpdate();
                 }
                 RepairPhoto savedPhoto = null;
                 if (photo != null) {
                     checkPhotoDirectory();
                     String photoId = UUID.randomUUID().toString();
-                    String relativePath = "photos/" + photoId + "." + photo.extension();
-                    Path destination = dataDirectory.resolve(relativePath);
-                    // Mark ownership only after CREATE_NEW succeeds; rollback must not delete existing files.
-                    try (OutputStream output = Files.newOutputStream(destination,
-                            StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-                        createdPhoto = destination;
-                        output.write(photo.bytes());
-                    }
-                    savedPhoto = new RepairPhoto(photoId, photo.fileName(), relativePath, createdAt);
-                    try (PreparedStatement insert = connection.prepareStatement(
-                            "INSERT INTO repair_photo VALUES (?, ?, ?, ?, ?)")) {
-                        insert.setString(1, photoId);
-                        insert.setString(2, requestId);
-                        insert.setString(3, photo.fileName());
-                        insert.setString(4, relativePath);
-                        insert.setString(5, createdAt.toString());
-                        insert.executeUpdate();
+                    savedPhoto = RepairPhoto.attachPhoto(photoId, photo, createdAt);
+                    createdPhoto = savedPhoto.copyToStorage(dataDirectory, photo.bytes());
+                    if (!savedPhoto.savePhotoRecord(connection, requestId)) {
+                        throw new SQLException("無法寫入照片紀錄。");
                     }
                 }
                 connection.commit();
-                return new RepairRequest(requestId, applicant, draft.building().strip(),
-                        draft.location().strip(), draft.equipment().strip(), draft.description().strip(),
-                        createdAt, "Pending", savedPhoto);
+                return RepairRequest.createRequest(requestId, applicant, building,
+                        location, equipment, description, createdAt, savedPhoto);
             } catch (SQLException | IOException | RuntimeException failure) {
                 try {
                     connection.rollback();
@@ -207,10 +268,7 @@ public final class RepairStore {
             try (ResultSet rows = query.executeQuery()) {
                 rows.next();
                 int number = rows.getInt(1);
-                if (number > 9999) {
-                    throw new SQLException("當日四碼報修編號已用完，無法建立申請。");
-                }
-                return prefix + String.format(java.util.Locale.ROOT, "%04d", number);
+                return RepairRequest.generateRequestNumber(createdAt.toLocalDate(), number);
             }
         }
     }
@@ -248,23 +306,21 @@ public final class RepairStore {
                         row.getString("storage_reference"), LocalDateTime.parse(row.getString("uploaded_at")));
         return new RepairRequest(row.getString("request_id"), resident, row.getString("building"),
                 row.getString("location"), row.getString("equipment"), row.getString("description"),
-                LocalDateTime.parse(row.getString("created_at")), row.getString("status"), photo);
+                LocalDateTime.parse(row.getString("created_at")),
+                RequestStatus.fromLabel(row.getString("status")), photo);
     }
 
     public Path photoPath(String residentId, String requestId) throws SQLException, IOException {
         RepairRequest request = findOwned(residentId, requestId)
                 .orElseThrow(() -> new IOException("找不到這筆報修紀錄，或不屬於目前住宿生。"));
-        if (request.photo() == null) {
+        if (!request.verifyOwnership(residentId)) {
+            throw new IOException("找不到這筆報修紀錄，或不屬於目前住宿生。");
+        }
+        if (!request.hasPhoto()) {
             throw new IOException("這筆申請沒有附照片。");
         }
         checkPhotoDirectory();
-        Path relative = Path.of(request.photo().storageReference());
-        Path path = dataDirectory.resolve(relative).normalize();
-        if (relative.isAbsolute() || !path.startsWith(photoDirectory)
-                || !Files.isRegularFile(path) || !path.toRealPath().startsWith(photoDirectory.toRealPath())) {
-            throw new IOException("照片檔案不存在，或儲存位置無效。");
-        }
-        return path;
+        return request.photo().resolveStoragePath(dataDirectory, photoDirectory);
     }
 
     private void checkPhotoDirectory() throws IOException {
