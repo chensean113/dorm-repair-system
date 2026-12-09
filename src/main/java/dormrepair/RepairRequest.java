@@ -8,11 +8,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 
 public record RepairRequest(String requestId, Resident applicant, String building,
                             String location, String equipment, String description,
-                            LocalDateTime createdAt, String status, RepairPhoto photo) {
-    public static final String STATUS_PENDING = "Pending";
+                            LocalDateTime createdAt, RequestStatus status, RepairPhoto photo) {
+    public static final RequestStatus STATUS_PENDING = RequestStatus.PENDING;
 
     public String requestNumber() {
         return requestId;
@@ -64,5 +65,10 @@ public record RepairRequest(String requestId, Resident applicant, String buildin
     public static List<RepairRequest> getPersonalRequests(RepairStore store, String studentId)
             throws SQLException {
         return Objects.requireNonNull(store).listOwned(studentId);
+    }
+
+    public static Optional<RepairRequest> getRequestDetails(RepairStore store, String requestId,
+            String studentId) throws SQLException {
+        return Objects.requireNonNull(store).findOwned(studentId, requestId);
     }
 }

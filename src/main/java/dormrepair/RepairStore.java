@@ -149,7 +149,7 @@ public final class RepairStore {
                         insert.setString(5, seed.equipment());
                         insert.setString(6, seed.description());
                         insert.setString(7, seed.createdAt().toString());
-                        insert.setString(8, seed.status());
+                        insert.setString(8, seed.status().label());
                         insert.executeUpdate();
                     }
                     if (seed.photoFileName() != null) {
@@ -160,14 +160,8 @@ public final class RepairStore {
                                 relativePath, seed.createdAt());
                         createdPhotos.add(photo.copyToStorage(dataDirectory,
                                 DemoData.sampleFaultPhotoPng()));
-                        try (PreparedStatement insert = connection.prepareStatement(
-                                "INSERT INTO repair_photo VALUES (?, ?, ?, ?, ?)")) {
-                            insert.setString(1, photo.photoId());
-                            insert.setString(2, seed.requestId());
-                            insert.setString(3, photo.fileName());
-                            insert.setString(4, photo.getStorageReference());
-                            insert.setString(5, photo.uploadedAt().toString());
-                            insert.executeUpdate();
+                        if (!photo.savePhotoRecord(connection, seed.requestId())) {
+                            throw new SQLException("無法寫入照片紀錄。");
                         }
                     }
                 }
@@ -217,7 +211,7 @@ public final class RepairStore {
                     insert.setString(5, equipment);
                     insert.setString(6, description);
                     insert.setString(7, createdAt.toString());
-                    insert.setString(8, RepairRequest.STATUS_PENDING);
+                    insert.setString(8, RepairRequest.STATUS_PENDING.label());
                     insert.executeUpdate();
                 }
                 RepairPhoto savedPhoto = null;
@@ -226,14 +220,8 @@ public final class RepairStore {
                     String photoId = UUID.randomUUID().toString();
                     savedPhoto = RepairPhoto.attachPhoto(photoId, photo, createdAt);
                     createdPhoto = savedPhoto.copyToStorage(dataDirectory, photo.bytes());
-                    try (PreparedStatement insert = connection.prepareStatement(
-                            "INSERT INTO repair_photo VALUES (?, ?, ?, ?, ?)")) {
-                        insert.setString(1, savedPhoto.photoId());
-                        insert.setString(2, requestId);
-                        insert.setString(3, savedPhoto.fileName());
-                        insert.setString(4, savedPhoto.getStorageReference());
-                        insert.setString(5, savedPhoto.uploadedAt().toString());
-                        insert.executeUpdate();
+                    if (!savedPhoto.savePhotoRecord(connection, requestId)) {
+                        throw new SQLException("無法寫入照片紀錄。");
                     }
                 }
                 connection.commit();
@@ -318,7 +306,8 @@ public final class RepairStore {
                         row.getString("storage_reference"), LocalDateTime.parse(row.getString("uploaded_at")));
         return new RepairRequest(row.getString("request_id"), resident, row.getString("building"),
                 row.getString("location"), row.getString("equipment"), row.getString("description"),
-                LocalDateTime.parse(row.getString("created_at")), row.getString("status"), photo);
+                LocalDateTime.parse(row.getString("created_at")),
+                RequestStatus.fromLabel(row.getString("status")), photo);
     }
 
     public Path photoPath(String residentId, String requestId) throws SQLException, IOException {

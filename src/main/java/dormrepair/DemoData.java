@@ -15,7 +15,7 @@ import javax.imageio.ImageIO;
 public final class DemoData {
     public record SeedRequest(String requestId, String residentId, String building,
                               String location, String equipment, String description,
-                              LocalDateTime createdAt, String status, String photoFileName) {
+                              LocalDateTime createdAt, RequestStatus status, String photoFileName) {
     }
 
     private static final List<Resident> RESIDENTS = List.of(
@@ -31,13 +31,13 @@ public final class DemoData {
     private static final List<SeedRequest> SAMPLE_REQUESTS = List.of(
             new SeedRequest("R20261201-0001", "R001", "A 棟", "301 房", "冷氣",
                     "室內機運轉十分鐘後仍無冷風，控制面板顯示錯誤碼 E1，已附面板照片供查修參考。",
-                    LocalDateTime.of(2026, 12, 1, 9, 30, 0), "Pending", "ac-panel-e1.png"),
+                    LocalDateTime.of(2026, 12, 1, 9, 30, 0), RequestStatus.PENDING, "ac-panel-e1.png"),
             new SeedRequest("R20261128-0001", "R001", "A 棟", "一樓飲水機區", "飲水機",
                     "溫水出水口持續滴水且接水盤已滿，請協助檢修出水閥零件。",
-                    LocalDateTime.of(2026, 11, 28, 14, 15, 0), "In Progress", null),
+                    LocalDateTime.of(2026, 11, 28, 14, 15, 0), RequestStatus.IN_PROGRESS, null),
             new SeedRequest("R20261130-0001", "R002", "B 棟", "301 房", "照明",
                     "書桌上方燈管持續閃爍並伴隨啟動器異響，影響夜間閱讀。",
-                    LocalDateTime.of(2026, 11, 30, 20, 10, 0), "Assigned", null));
+                    LocalDateTime.of(2026, 11, 30, 20, 10, 0), RequestStatus.ASSIGNED, null));
 
     private DemoData() {
     }

@@ -79,7 +79,7 @@ class RepairStoreTest {
         assertEquals(equipment, saved.equipment());
         assertEquals(description, saved.description());
         assertEquals(CREATED_AT, saved.createdAt());
-        assertEquals("Pending", saved.status());
+        assertEquals(RequestStatus.PENDING, saved.status());
         assertNull(saved.photo());
         assertEquals(saved, store.findOwned("R001", saved.requestId()).orElseThrow());
         assertEquals(1, countRows("repair_request"));
@@ -103,18 +103,18 @@ class RepairStoreTest {
         List<RepairRequest> r001Requests = store.listOwned("R001");
         assertEquals(2, r001Requests.size());
         assertEquals("R20261201-0001", r001Requests.get(0).requestId());
-        assertEquals("Pending", r001Requests.get(0).status());
+        assertEquals(RequestStatus.PENDING, r001Requests.get(0).status());
         assertTrue(r001Requests.get(0).hasPhoto());
         Path seededPhoto = store.photoPath("R001", "R20261201-0001");
         assertTrue(Files.isRegularFile(seededPhoto));
         assertNotNull(PhotoFiles.load(seededPhoto).preview());
         assertEquals("R20261128-0001", r001Requests.get(1).requestId());
-        assertEquals("In Progress", r001Requests.get(1).status());
+        assertEquals(RequestStatus.IN_PROGRESS, r001Requests.get(1).status());
         assertFalse(r001Requests.get(1).hasPhoto());
 
         List<RepairRequest> r002Requests = store.listOwned("R002");
         assertEquals(1, r002Requests.size());
-        assertEquals("Assigned", r002Requests.get(0).status());
+        assertEquals(RequestStatus.ASSIGNED, r002Requests.get(0).status());
         assertTrue(store.listOwned("R003").isEmpty());
 
         assertFalse(store.seedDemoRequestsIfEmpty());
@@ -135,7 +135,7 @@ class RepairStoreTest {
         RepairRequest saved = store.submit("R001", draft);
 
         assertEquals("一樓飲水機區", saved.location());
-        assertEquals("Pending", saved.status());
+        assertEquals(RequestStatus.PENDING, saved.status());
         assertEquals(saved, store.findOwned("R001", saved.requestId()).orElseThrow());
     }
 
@@ -202,8 +202,8 @@ class RepairStoreTest {
         assertEquals(List.of(second.requestId()),
                 secondResident.stream().map(RepairRequest::requestId).toList());
         assertTrue(store.listOwned("R003").isEmpty());
-        assertEquals("In Progress", store.findOwned("R001", first.requestId()).orElseThrow().status());
-        assertEquals("Assigned", store.findOwned("R002", second.requestId()).orElseThrow().status());
+        assertEquals(RequestStatus.IN_PROGRESS, store.findOwned("R001", first.requestId()).orElseThrow().status());
+        assertEquals(RequestStatus.ASSIGNED, store.findOwned("R002", second.requestId()).orElseThrow().status());
         assertTrue(store.findOwned("R002", first.requestId()).isEmpty());
         assertTrue(store.findOwned("R001", second.requestId()).isEmpty());
         assertTrue(store.findOwned("R001", "missing-request").isEmpty());

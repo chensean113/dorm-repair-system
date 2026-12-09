@@ -296,7 +296,7 @@ public final class RepairFrame extends JFrame {
         setBusy(false);
         resetForm();
         String message = "報修申請已保存。\n報修編號：" + request.requestId()
-                + "\n狀態：" + request.status() + "\n建立時間："
+                + "\n狀態：" + request.status().label() + "\n建立時間："
                 + request.createdAt().format(DISPLAY_TIME);
         if (store == null) {
             JOptionPane.showMessageDialog(this, message, "提交成功", JOptionPane.INFORMATION_MESSAGE);
@@ -374,7 +374,7 @@ public final class RepairFrame extends JFrame {
             for (RepairRequest request : requests) {
                 recordModel.addRow(new Object[] {request.requestId(),
                         request.building() + "／" + request.location(), request.equipment(),
-                        request.status(), request.createdAt().format(DISPLAY_TIME)});
+                        request.status().label(), request.createdAt().format(DISPLAY_TIME)});
             }
             recordState.setText(requests.isEmpty() ? "目前尚無報修紀錄。" : "共 " + requests.size() + " 筆本人報修紀錄。");
             if (requestToOpen != null) {
@@ -431,7 +431,7 @@ public final class RepairFrame extends JFrame {
                 : request.photo().fileName() + "（保存時間："
                 + request.photo().uploadedAt().format(DISPLAY_TIME) + "）";
         addDetailRow(summary, 0, "報修編號", request.requestId());
-        addDetailRow(summary, 1, "狀態", request.status());
+        addDetailRow(summary, 1, "狀態", request.status().label());
         addDetailRow(summary, 2, "申請人",
                 request.applicant().name() + "（" + request.applicant().studentId() + "）");
         addDetailRow(summary, 3, "居住資料", request.applicant().getResidenceInfo());

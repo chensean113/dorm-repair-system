@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
@@ -73,13 +75,17 @@ class DomainModelTest {
 
         assertEquals("R20261207-0001", created.requestNumber());
         assertEquals("閃爍", created.faultDescription());
-        assertEquals("Pending", created.status());
+        assertEquals(RequestStatus.PENDING, created.status());
+        assertEquals("Pending", created.status().label());
         assertFalse(created.hasPhoto());
         assertTrue(created.verifyOwnership("R001"));
         assertFalse(created.verifyOwnership("R002"));
 
         RepairRequest saved = RepairRequest.saveRequest(store, resident, draft);
         assertEquals(List.of(saved), RepairRequest.getPersonalRequests(store, "R001"));
+        assertEquals(saved,
+                RepairRequest.getRequestDetails(store, saved.requestId(), "R001").orElseThrow());
+        assertTrue(RepairRequest.getRequestDetails(store, saved.requestId(), "R002").isEmpty());
     }
 
     @Test
@@ -105,5 +111,29 @@ class DomainModelTest {
         assertNotNull(saved.photo());
         assertTrue(saved.hasPhoto());
         assertTrue(saved.photo().getStorageReference().startsWith("photos/"));
+
+        RepairRequest withoutPhoto = RepairRequest.saveRequest(store, resident,
+                new RepairDraft("A 棟", "301 房", "桌椅", "桌面鬆動", null));
+        RepairPhoto extraPhoto = RepairPhoto.attachPhoto("demo-photo-2", content, now);
+        extraPhoto.copyToStorage(temporaryDirectory.resolve("data"), content.bytes());
+        try (Connection connection = DriverManager.getConnection(
+                "jdbc:sqlite:" + temporaryDirectory.resolve("data").resolve("dorm-repair.db"))) {
+            assertTrue(extraPhoto.savePhotoRecord(connection, withoutPhoto.requestId()));
+        }
+        RepairRequest reloaded = RepairRequest.getRequestDetails(store, withoutPhoto.requestId(), "R001")
+                .orElseThrow();
+        assertEquals(extraPhoto, reloaded.photo());
+    }
+
+    @Test
+    void requestStatusEnumCoversAllUmlLifecycleStates() {
+        assertEquals(List.of("Pending", "Assigned", "In Progress", "Pending Confirmation", "Completed"),
+                List.of(RequestStatus.values()).stream().map(RequestStatus::label).toList());
+        for (RequestStatus status : RequestStatus.values()) {
+            assertEquals(status, RequestStatus.fromLabel(status.label()));
+            assertEquals(status, RequestStatus.fromLabel(status.name()));
+        }
+        assertThrows(IllegalArgumentException.class, () -> RequestStatus.fromLabel("Unknown"));
+        assertThrows(NullPointerException.class, () -> RequestStatus.fromLabel(null));
     }
 }

@@ -3,7 +3,6 @@ package dormrepair;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
 public record Resident(String studentId, String name, String building, String roomNumber) {
@@ -56,16 +55,16 @@ public record Resident(String studentId, String name, String building, String ro
 
     public RepairRequest submitRepairRequest(RepairStore store, RepairDraft draft)
             throws ValidationException, SQLException, IOException {
-        return Objects.requireNonNull(store).submit(studentId, draft);
+        return RepairRequest.saveRequest(store, this, draft);
     }
 
     public List<RepairRequest> queryPersonalRecords(RepairStore store) throws SQLException {
-        return Objects.requireNonNull(store).listOwned(studentId);
+        return RepairRequest.getPersonalRequests(store, studentId);
     }
 
     public Optional<RepairRequest> viewRequestDetails(RepairStore store, String requestId)
             throws SQLException {
-        return Objects.requireNonNull(store).findOwned(studentId, requestId);
+        return RepairRequest.getRequestDetails(store, requestId, studentId);
     }
 
     private static String clean(String value) {

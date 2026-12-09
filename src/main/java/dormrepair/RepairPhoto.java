@@ -5,6 +5,9 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
@@ -40,6 +43,20 @@ public record RepairPhoto(String photoId, String fileName, String storageReferen
                 }
             }
             throw failure;
+        }
+    }
+
+    public boolean savePhotoRecord(Connection connection, String requestId) throws SQLException {
+        Objects.requireNonNull(connection);
+        Objects.requireNonNull(requestId);
+        try (PreparedStatement insert = connection.prepareStatement(
+                "INSERT INTO repair_photo VALUES (?, ?, ?, ?, ?)")) {
+            insert.setString(1, photoId);
+            insert.setString(2, requestId);
+            insert.setString(3, fileName);
+            insert.setString(4, storageReference);
+            insert.setString(5, uploadedAt.toString());
+            return insert.executeUpdate() == 1;
         }
     }
 

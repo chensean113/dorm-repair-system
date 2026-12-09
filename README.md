@@ -45,16 +45,20 @@ macOS／Linux：`./mvnw verify`，再執行 `java -jar target/dorm-repair-system
 
 涵蓋必填與位置資格、真實圖片格式、5 MB 容量邊界、中文與引號保存、建立時間、重開、8 筆並行提交不重號、四碼編號上限、本人清單／明細／照片歸屬、相對路徑搬移，以及照片寫入／資料庫寫入失敗時的整筆回復。
 
-規格對照：驗證對應 BR-01～BR-03；編號與初始狀態對應 BR-04；本人查閱對應 BR-05。實作流程與介面操作對齊報告 REQ1–REQ2、活動圖、UCD 及 AC-01～AC-10。
+實作流程與介面操作對齊報告 REQ1–REQ2、活動圖、UCD、CRC、Class Diagram、Sequence Diagram、State Chart Diagram 及 AC-01～AC-10。
 
 ## UML 領域模型與程式碼對照
 
 | UML 類別／角色 | Java 類別 | 對應方法與責任 |
 | --- | --- | --- |
 | `Resident` | `dormrepair.Resident` | `getResidenceInfo`、`isEligibleLocation`、`submitRepairRequest`、`queryPersonalRecords`、`viewRequestDetails` |
-| `RepairRequest` | `dormrepair.RepairRequest` | `getPredefinedLocations`、`validateSubmission`、`generateRequestNumber`、`createRequest`、`saveRequest`、`verifyOwnership`、`getPersonalRequests` |
-| `RepairPhoto` | `dormrepair.RepairPhoto` | `attachPhoto`、`copyToStorage`、`getStorageReference`、`resolveStoragePath` |
-| 分層支援類別 | `RepairFrame` / `RepairValidator` / `PhotoFiles` / `RepairStore` | Swing 介面、驗證規則、圖片解碼縮圖與 SQLite 交易儲存 |
+| `RepairRequest` | `dormrepair.RepairRequest` | `getPredefinedLocations`、`validateSubmission`、`generateRequestNumber`、`createRequest`、`saveRequest`、`verifyOwnership`、`getPersonalRequests`、`getRequestDetails` |
+| `RepairPhoto` | `dormrepair.RepairPhoto` | `attachPhoto`、`copyToStorage`、`savePhotoRecord`、`getStorageReference`、`resolveStoragePath` |
+| `RequestStatus` | `dormrepair.RequestStatus` | `PENDING`、`ASSIGNED`、`IN_PROGRESS`、`PENDING_CONFIRMATION`、`COMPLETED` |
+| `form: RepairRequestForm «boundary»` | `dormrepair.RepairFrame` | Swing 報修申請、即時照片預覽、個人清單與明細視窗 |
+| 分層支援類別 | `RepairValidator` / `PhotoFiles` / `RepairStore` | 驗證規則、圖片解碼縮圖與 SQLite 交易儲存 |
+
+註：Java 17 實作依語言慣例對應分析模型概念型別：`DateTime` 對應 `LocalDateTime`、可能無結果之查詢（如 `getRequestDetails`、`viewRequestDetails`）回傳 `Optional<RepairRequest>`、表單多欄輸入封裝為 `RepairDraft`、`RepairPhoto` 採不可變 `record` 工廠方法回傳新實例；實際提交由 `Resident.submitRepairRequest` 經 `RepairRequest.saveRequest` 協調委派給 `RepairStore` 執行 SQLite 交易與失敗回復。
 
 ## 資料保存
 
